@@ -1,0 +1,1 @@
+export default function Loading(){return <main className="container" style={{padding:90,textAlign:'center'}}><div style={{fontSize:34}}>🌱</div><p className="muted">Preparing fresh harvests…</p></main>}
