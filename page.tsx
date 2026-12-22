@@ -1,8 +1,252 @@
+
 'use client';
-import {useEffect,useState} from 'react';import {useParams,useRouter} from 'next/navigation';import {api} from '@/lib/api';
-type B={_id:string;title:string;cropName:string;category:string;description:string;district:string;harvestDate:string;pricePerKg:number;availableKg:number;totalKg:number;minOrderKg:number;deliveryCharge:number;image:string;farmName:string;operatorName:string;status:string};
-export default function BatchDetails(){const {id}=useParams<{id:string}>();const router=useRouter();const [b,setB]=useState<B|null>(null),[err,setErr]=useState(''),[qty,setQty]=useState(''),[phone,setPhone]=useState(''),[district,setDistrict]=useState('Dhaka'),[address,setAddress]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');const [user,setUser]=useState<any>(null);useEffect(()=>{api<B>(`/batches/${id}`).then(setB).catch(e=>setErr(e.message));try{setUser(JSON.parse(localStorage.getItem('kh_user')||'null'))}catch{}},[id]);
- if(err)return <main className="container" style={{padding:70}}><h1>Harvest not found</h1><p>{err}</p></main>;if(!b)return <main className="container" style={{padding:70}}>Loading harvest details…</main>;
- const quantity=Number(qty),valid=Number.isInteger(quantity)&&quantity>=b.minOrderKg&&quantity<=b.availableKg&&quantity>0,total=quantity*b.pricePerKg+b.deliveryCharge;const unavailable=b.status!=='open'||b.availableKg<=0||new Date(b.harvestDate).getTime()<Date.now();
- async function order(){if(!user){router.push(`/login?next=/batches/${id}`);return}if(user.role!=='user'){setMessage('Only buyers can place orders.');return}if(!valid||!phone||!address){setMessage('Please enter a valid quantity, phone and delivery address.');return}setBusy(true);setMessage('');try{const d=await api<any>('/orders',{method:'POST',body:JSON.stringify({batchId:id,quantityKg:quantity,buyerName:user.name,buyerPhone:phone,deliveryDistrict:district,deliveryAddress:address})});if(d.gatewayUrl)window.location.assign(d.gatewayUrl);else if(d.checkoutUrl)router.push(d.checkoutUrl);else setMessage(d.message||'Could not start payment.')}catch(e){setMessage(e instanceof Error?e.message:'Could not place order')}finally{setBusy(false)}}
- return <main className="container" style={{padding:'55px 0'}}><div className="card" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))'}}><img src={b.image||'https://images.unsplash.com/photo-1610832958506-aa56368176cf?w=1000'} alt={b.cropName} style={{width:'100%',height:'100%',minHeight:360,objectFit:'cover'}}/><div style={{padding:30}}><p className="muted">{b.category} · {b.district}</p><h1 style={{fontSize:36}}>{b.title}</h1><p>{b.description}</p><h2 style={{color:'#176b45'}}>৳{b.pricePerKg} / kg</h2><p>Available: {b.availableKg} kg of {b.totalKg} kg</p><p>Minimum order: {b.minOrderKg} kg</p><p>Delivery charge: ৳{b.deliveryCharge}</p><p>Harvest date: {new Date(b.harvestDate).toLocaleDateString()}</p><p>Farm: {b.farmName} · {b.operatorName}</p>{unavailable?<p className="card" style={{padding:12}}>This harvest is sold out or no longer accepting orders.</p>:user&&user.role!=='user'?<p>Only buyers can place orders.</p>:<section style={{borderTop:'1px solid #e6ece6',marginTop:20,paddingTop:18}}><h2>Pre-order this harvest</h2><div className="grid" style={{gap:10}}><input className="field" placeholder="Phone number" value={phone} onChange={e=>setPhone(e.target.value)}/><input className="field" placeholder="Delivery district" value={district} onChange={e=>setDistrict(e.target.value)}/><input className="field" placeholder="Delivery address" value={address} onChange={e=>setAddress(e.target.value)}/><input className="field" type="number" min={b.minOrderKg} max={b.availableKg} step="1" placeholder={`Quantity (minimum ${b.minOrderKg} kg)`} value={qty} onChange={e=>setQty(e.target.value)}/><p className="muted">{qty?`${quantity} kg × ৳${b.pricePerKg} + ৳${b.deliveryCharge} delivery = ৳${total.toLocaleString()}`:'Enter quantity to calculate your total.'}</p><button className="btn" disabled={busy||!valid||!phone||!address} onClick={order}>{busy?'Starting payment…':'Pre-order Now & Pay'}</button>{message&&<p role="alert">{message}</p>}</div></section>}</div></div></main>}
+
+import Link from 'next/link';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+const districts = [
+  'Bagerhat', 'Bandarban', 'Barguna', 'Barishal', 'Bhola',
+  'Bogura', 'Brahmanbaria', 'Chandpur', 'Chattogram',
+  'Chuadanga', 'Cox’s Bazar', 'Cumilla', 'Dhaka',
+  'Dinajpur', 'Faridpur', 'Feni', 'Gaibandha', 'Gazipur',
+  'Gopalganj', 'Habiganj', 'Jamalpur', 'Jashore',
+  'Jhalokati', 'Jhenaidah', 'Joypurhat', 'Khagrachhari',
+  'Khulna', 'Kishoreganj', 'Kurigram', 'Kushtia',
+  'Lakshmipur', 'Lalmonirhat', 'Madaripur', 'Magura',
+  'Manikganj', 'Meherpur', 'Moulvibazar', 'Munshiganj',
+  'Mymensingh', 'Naogaon', 'Narail', 'Narayanganj',
+  'Narsingdi', 'Natore', 'Netrokona', 'Nilphamari',
+  'Noakhali', 'Pabna', 'Panchagarh', 'Patuakhali',
+  'Pirojpur', 'Rajbari', 'Rajshahi', 'Rangamati',
+  'Rangpur', 'Satkhira', 'Shariatpur', 'Sherpur',
+  'Sirajganj', 'Sunamganj', 'Sylhet', 'Tangail',
+  'Thakurgaon'
+];
+
+export default function Register() {
+  const [form, setForm] = useState<any>({ role: 'user' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const router = useRouter();
+
+  const set = (key: string, value: string) => {
+    setForm((previous: any) => ({
+      ...previous,
+      [key]: value
+    }));
+  };
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+
+    setBusy(true);
+    setError('');
+
+    try {
+      const base =
+        process.env.NEXT_PUBLIC_API_URL ||
+        'http://localhost:5000/api';
+
+      const response = await fetch(`${base}/auth/register`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(form)
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Registration failed');
+      }
+
+      // Save authentication information
+      localStorage.setItem('kh_token', data.token);
+      localStorage.setItem(
+        'kh_user',
+        JSON.stringify(data.user)
+      );
+
+      // Notify Navbar about authentication change
+      window.dispatchEvent(new Event('kh-auth-change'));
+
+      // Redirect based on user role
+      router.push(
+        data.user.role === 'operator'
+          ? '/dashboard/operator'
+          : '/dashboard/user'
+      );
+
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Registration failed'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main
+      className="container"
+      style={{ padding: '50px 0', maxWidth: 620 }}
+    >
+      <div className="card" style={{ padding: 30 }}>
+        <h1>Create your account</h1>
+
+        <p className="muted">
+          Join KrishiHaat as a buyer or farmer group.
+        </p>
+
+        <form
+          onSubmit={submit}
+          className="grid"
+          style={{ gap: 12 }}
+        >
+          <input
+            className="field"
+            required
+            placeholder="Full name"
+            value={form.name || ''}
+            onChange={(e) => set('name', e.target.value)}
+          />
+
+          <input
+            className="field"
+            required
+            type="email"
+            placeholder="Email"
+            value={form.email || ''}
+            onChange={(e) => set('email', e.target.value)}
+          />
+
+          <input
+            className="field"
+            required
+            type="password"
+            placeholder="Password (6+, uppercase & lowercase)"
+            value={form.password || ''}
+            onChange={(e) => set('password', e.target.value)}
+          />
+
+          <input
+            className="field"
+            required
+            placeholder="Phone"
+            value={form.phone || ''}
+            onChange={(e) => set('phone', e.target.value)}
+          />
+
+          <select
+            className="field"
+            required
+            value={form.district || ''}
+            onChange={(e) => set('district', e.target.value)}
+          >
+            <option value="">Select district</option>
+
+            {districts.map((district) => (
+              <option key={district} value={district}>
+                {district}
+              </option>
+            ))}
+          </select>
+
+          <div style={{ display: 'grid', gap: 9, marginTop: 4 }}>
+            <label style={{ fontWeight: 650, color: '#263b2b' }}>
+              Account type
+            </label>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 10
+              }}
+            >
+              <button
+                type="button"
+                aria-pressed={form.role === 'user'}
+                onClick={() => set('role', 'user')}
+                style={{
+                  textAlign: 'left',
+                  padding: '15px 14px',
+                  borderRadius: 16,
+                  border: form.role === 'user' ? '2px solid #285c32' : '1px solid #d9dfd1',
+                  background: form.role === 'user' ? '#eef3e7' : '#fff',
+                  color: '#203326',
+                  cursor: 'pointer',
+                  minHeight: 76
+                }}
+              >
+                <strong style={{ display: 'block', marginBottom: 5 }}>I want to buy</strong>
+                <span style={{ color: '#687568', fontSize: 13 }}>User (buyer)</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={form.role === 'operator'}
+                onClick={() => set('role', 'operator')}
+                style={{
+                  textAlign: 'left',
+                  padding: '15px 14px',
+                  borderRadius: 16,
+                  border: form.role === 'operator' ? '2px solid #285c32' : '1px solid #d9dfd1',
+                  background: form.role === 'operator' ? '#eef3e7' : '#fff',
+                  color: '#203326',
+                  cursor: 'pointer',
+                  minHeight: 76
+                }}
+              >
+                <strong style={{ display: 'block', marginBottom: 5 }}>I sell my harvest</strong>
+                <span style={{ color: '#687568', fontSize: 13 }}>Operator (farmer group)</span>
+              </button>
+            </div>
+          </div>
+
+          {form.role === 'operator' && (
+            <input
+              className="field"
+              required
+              placeholder="Farm / Group name"
+              value={form.farmName || ''}
+              onChange={(e) =>
+                set('farmName', e.target.value)
+              }
+            />
+          )}
+
+          <input
+            className="field"
+            placeholder="Address (optional)"
+            value={form.address || ''}
+            onChange={(e) => set('address', e.target.value)}
+          />
+
+          {error && (
+            <p role="alert" style={{ color: '#b42318' }}>
+              {error}
+            </p>
+          )}
+
+          <button className="btn" disabled={busy}>
+            {busy ? 'Creating account…' : 'Create account'}
+          </button>
+        </form>
+
+        <p style={{ textAlign: 'center', marginTop: 18 }}>
+          Already registered?{' '}
+          <Link
+            href="/login"
+            style={{ color: '#176b45' }}
+          >
+            Login
+          </Link>
+        </p>
+      </div>
+    </main>
+  );
+}
